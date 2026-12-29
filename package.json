@@ -1,0 +1,23 @@
+{
+  "name": "local-stock",
+  "version": "1.0.0",
+  "description": "Windows 轻量桌面悬浮股票查看小工具（支持自选分组、背景透明度、行内迷你走势、K线缩略图与全局快捷键）",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test:api": "node scripts/test-api.js"
+  },
+  "keywords": [
+    "electron",
+    "windows",
+    "stock",
+    "widget",
+    "kline"
+  ],
+  "author": "Chinshion",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

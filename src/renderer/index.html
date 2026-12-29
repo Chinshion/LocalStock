@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="parchment" data-scheme="cn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>LocalStock</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="appShell" class="app-shell">
+    <!-- Titlebar (Draggable) -->
+    <header class="titlebar">
+      <div class="title-left">
+        <span class="app-logo" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+            <rect x="2.5" y="7" width="2.4" height="5" rx="0.6" fill="#1e7e57" />
+            <rect x="3.3" y="5" width="0.8" height="9" fill="#1e7e57" />
+            <rect x="6.8" y="5.5" width="2.4" height="5.5" rx="0.6" fill="#d97757" />
+            <rect x="7.6" y="3.5" width="0.8" height="9.5" fill="#d97757" />
+            <rect x="11.1" y="3" width="2.4" height="6" rx="0.6" fill="#c93b3b" />
+            <rect x="11.9" y="1.5" width="0.8" height="9.5" fill="#c93b3b" />
+          </svg>
+        </span>
+        <span class="app-title">LocalStock</span>
+        <span id="syncDot" class="sync-dot" title="实时行情状态"></span>
+        <span id="updateTime" class="update-time">--:--:--</span>
+      </div>
+
+      <div class="title-actions">
+        <button id="btnAddStock" class="icon-btn" title="添加股票 (Ctrl+F)">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M8 3.2v9.6M3.2 8h9.6" />
+          </svg>
+        </button>
+        <button id="btnOpacity" class="icon-btn" title="调整背景透明度与主题">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="8" cy="8" r="5.5" />
+            <path d="M8 2.5a5.5 5.5 0 0 1 0 11V2.5z" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        <button id="btnPin" class="icon-btn" title="窗口置顶">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9.8 2.5L13.5 6.2L11.7 8L10.3 6.8L7.6 9.5L8.4 11.4L7.1 12.7L4.7 10.3L2.3 13.7L5.7 11.3L3.3 8.9L4.6 7.6L6.5 8.4L9.2 5.7L8 4.3L9.8 2.5Z" />
+          </svg>
+        </button>
+        <button id="btnSettings" class="icon-btn" title="设置与快捷键">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8" cy="8" r="2.2" />
+            <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
+          </svg>
+        </button>
+        <button id="btnHide" class="icon-btn icon-btn-close" title="隐藏到托盘">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M3.5 8h9" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Click-through indicator banner -->
+    <div id="clickThroughNotice" class="banner-notice hidden">
+      鼠标穿透已开启（可在系统托盘右键取消）
+    </div>
+
+    <!-- Category Tabs -->
+    <nav class="category-bar">
+      <div id="categoryTabs" class="category-tabs"></div>
+      <button id="btnAddCategory" class="cat-add-btn" title="新建分类">+</button>
+    </nav>
+
+    <!-- Stock Search Panel -->
+    <section id="searchPanel" class="search-panel hidden">
+      <div class="search-input-wrap">
+        <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <circle cx="7.2" cy="7.2" r="4.6" />
+          <path d="M10.8 10.8L14 14" />
+        </svg>
+        <input
+          id="searchInput"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="搜索代码/名称/拼音，如 600519、腾讯、NVDA..."
+        />
+        <button id="btnCloseSearch" class="search-clear-btn" title="关闭 (Esc)">×</button>
+      </div>
+      <div id="searchResults" class="search-results hidden"></div>
+    </section>
+
+    <!-- Watchlist Table Header -->
+    <div id="listHeader" class="list-header">
+      <span class="col-name">股票</span>
+      <span class="col-spark">分时</span>
+      <button class="col-sort col-volratio" data-sort="volumeRatio" title="点击按量比排序">量比<span class="sort-arrow"></span></button>
+      <button class="col-sort col-price" data-sort="price" title="点击按最新价排序">最新价<span class="sort-arrow"></span></button>
+      <button class="col-sort col-pct" data-sort="changePct" title="点击按涨跌幅排序">涨跌幅<span class="sort-arrow"></span></button>
+    </div>
+
+    <!-- Stock Rows -->
+    <main id="stockList" class="stock-list"></main>
+
+    <!-- Expandable Compact K-Line & Intraday Panel -->
+    <section id="klineDrawer" class="kline-drawer hidden">
+      <div class="kline-header">
+        <div class="kline-title-group">
+          <span id="klineMarketBadge" class="market-badge">沪</span>
+          <span id="klineName" class="kline-name">--</span>
+          <span id="klineCode" class="kline-code">----</span>
+          <span id="klinePrice" class="kline-price">--</span>
+          <span id="klineChange" class="kline-change">--</span>
+        </div>
+        <div class="kline-controls">
+          <div id="klinePeriodTabs" class="period-tabs">
+            <button data-period="minute" class="period-btn active">分时</button>
+            <button data-period="day" class="period-btn">日K</button>
+            <button data-period="week" class="period-btn">周K</button>
+            <button data-period="month" class="period-btn">月K</button>
+          </div>
+          <button id="btnCloseKline" class="kline-close-btn" title="收起 K 线">×</button>
+        </div>
+      </div>
+
+      <div id="klineStats" class="kline-stats">
+        <span>开 --</span>
+        <span>高 --</span>
+        <span>低 --</span>
+        <span>量 --</span>
+      </div>
+
+      <div class="kline-canvas-wrap">
+        <canvas id="klineCanvas"></canvas>
+        <div id="klineLoading" class="kline-overlay hidden">加载行情中...</div>
+      </div>
+    </section>
+
+    <!-- Footer Status Bar -->
+    <footer class="footer-bar">
+      <span id="footerHint" class="footer-hint">点击行展开 K 线 · 右键管理</span>
+      <span id="footerHotkey" class="footer-hotkey" title="全局显隐快捷键">Alt+Q</span>
+    </footer>
+
+    <!-- Quick Opacity Popover -->
+    <div id="opacityPopover" class="popover hidden">
+      <div class="popover-title">外观与透明度</div>
+      <div class="slider-group">
+        <div class="slider-label-row">
+          <span>背景透明度</span>
+          <span id="bgOpacityVal" class="mono-val">84%</span>
+        </div>
+        <input id="bgOpacityRange" type="range" min="0" max="100" step="1" value="84" />
+        <div class="preset-chips">
+          <button class="chip-btn" data-bg-preset="0">全透 0%</button>
+          <button class="chip-btn" data-bg-preset="35">半透 35%</button>
+          <button class="chip-btn" data-bg-preset="75">磨砂 75%</button>
+          <button class="chip-btn" data-bg-preset="96">实体 96%</button>
+        </div>
+      </div>
+
+      <div class="slider-group">
+        <div class="slider-label-row">
+          <span>整体透明度</span>
+          <span id="winOpacityVal" class="mono-val">100%</span>
+        </div>
+        <input id="winOpacityRange" type="range" min="25" max="100" step="1" value="100" />
+      </div>
+
+      <div class="popover-row">
+        <span>界面主题</span>
+        <div class="segmented">
+          <button id="btnThemeParchment" class="seg-btn active">羊皮纸</button>
+          <button id="btnThemeDark" class="seg-btn">暖暗</button>
+        </div>
+      </div>
+
+      <div class="popover-row">
+        <span>文字颜色</span>
+        <div class="segmented">
+          <button id="btnTextDark" class="seg-btn active" title="深黑色文字（全透明下同样清晰）">黑字</button>
+          <button id="btnTextLight" class="seg-btn" title="高亮白色文字（适合深色底层背景）">白字</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Popover -->
+    <div id="settingsPopover" class="popover popover-wide hidden">
+      <div class="popover-title">偏好设置</div>
+
+      <div class="setting-item">
+        <div class="setting-label">
+          <span>全局显隐快捷键</span>
+          <small>点击输入框后直接按键录制</small>
+        </div>
+        <div class="hotkey-wrap">
+          <input id="hotkeyInput" class="hotkey-input" type="text" readonly value="Alt+Q" />
+          <button id="btnResetHotkey" class="mini-btn" title="恢复默认 Alt+Q">重置</button>
+        </div>
+        <div id="hotkeyError" class="form-error hidden"></div>
+      </div>
+
+      <div class="popover-row">
+        <span>涨跌配色</span>
+        <div class="segmented">
+          <button id="btnSchemeCn" class="seg-btn active">红涨绿跌</button>
+          <button id="btnSchemeUs" class="seg-btn">绿涨红跌</button>
+        </div>
+      </div>
+
+      <div class="popover-row">
+        <span>刷新频率</span>
+        <select id="refreshSelect" class="compact-select">
+          <option value="3000">3 秒</option>
+          <option value="5000" selected>5 秒</option>
+          <option value="10000">10 秒</option>
+          <option value="30000">30 秒</option>
+        </select>
+      </div>
+
+      <label class="toggle-row">
+        <span>悬停切换 K 线预览（展开时）</span>
+        <input id="chkHoverPreview" type="checkbox" checked />
+      </label>
+
+      <label class="toggle-row">
+        <span>悬停自动展开 K 线面板</span>
+        <input id="chkHoverAutoOpen" type="checkbox" />
+      </label>
+
+      <label class="toggle-row">
+        <span>紧凑行高模式</span>
+        <input id="chkCompactMode" type="checkbox" />
+      </label>
+
+      <label class="toggle-row">
+        <span>隐藏任务栏图标（仅留托盘）</span>
+        <input id="chkSkipTaskbar" type="checkbox" />
+      </label>
+
+      <label class="toggle-row">
+        <span>开机自启动</span>
+        <input id="chkAutoLaunch" type="checkbox" />
+      </label>
+
+      <div class="popover-divider"></div>
+      <div class="popover-footer-actions">
+        <button id="btnRefreshNow" class="mini-btn">立即刷新行情</button>
+        <button id="btnQuitApp" class="mini-btn mini-btn-danger">退出程序</button>
+      </div>
+    </div>
+
+    <!-- Custom Context Menu -->
+    <div id="contextMenu" class="context-menu hidden"></div>
+
+    <!-- Category Modal (Add / Rename) -->
+    <div id="modalBackdrop" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div id="modalTitle" class="modal-title">新建分类</div>
+        <input id="modalInput" class="modal-input" type="text" maxlength="16" placeholder="输入分类名称，如 科技、持仓..." />
+        <div id="modalError" class="form-error hidden"></div>
+        <div class="modal-actions">
+          <button id="btnModalCancel" class="mini-btn">取消</button>
+          <button id="btnModalConfirm" class="mini-btn mini-btn-primary">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="./chart.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
