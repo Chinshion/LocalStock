@@ -1259,6 +1259,14 @@
     });
     dom.btnAddCategory.addEventListener('click', () => openCategoryModal('add'));
 
+    // Allow horizontal mouse-wheel scrolling on the category tab bar when many categories exist
+    dom.categoryTabs.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) > 0 && dom.categoryTabs.scrollWidth > dom.categoryTabs.clientWidth) {
+        e.preventDefault();
+        dom.categoryTabs.scrollLeft += e.deltaY * 0.8;
+      }
+    }, { passive: false });
+
     // Column header sorting: click cycles desc -> asc -> custom
     dom.listHeader.addEventListener('click', (e) => {
       const btn = e.target.closest('.col-sort');
