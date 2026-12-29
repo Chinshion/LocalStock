@@ -52,9 +52,55 @@ function encodePngRgba(width, height, pixels) {
 }
 
 /**
- * Render crisp vector-scaled stock candlestick badge at any square size.
+ * Encode RGBA pixel buffer as standard Windows 32-bit BGRA BMP/DIB icon frame
+ * (BITMAPINFOHEADER + bottom-up BGRA XOR mask + 1-bit padded AND mask).
  */
-function renderIconPng(size) {
+function encodeBmpDib(size, rgba) {
+  const header = Buffer.alloc(40);
+  const xorBytes = size * size * 4;
+  const andRowBytes = Math.ceil(size / 32) * 4;
+  const andBytes = andRowBytes * size;
+
+  header.writeUInt32LE(40, 0); // biSize
+  header.writeInt32LE(size, 4); // biWidth
+  header.writeInt32LE(size * 2, 8); // biHeight (XOR + AND)
+  header.writeUInt16LE(1, 12); // biPlanes
+  header.writeUInt16LE(32, 14); // biBitCount
+  header.writeUInt32LE(0, 16); // biCompression = BI_RGB
+  header.writeUInt32LE(xorBytes + andBytes, 20); // biSizeImage
+
+  const xorMask = Buffer.alloc(xorBytes);
+  const andMask = Buffer.alloc(andBytes);
+
+  for (let y = 0; y < size; y++) {
+    const srcY = size - 1 - y; // bottom-up DIB order
+    for (let x = 0; x < size; x++) {
+      const sIdx = (srcY * size + x) * 4;
+      const dIdx = (y * size + x) * 4;
+      const r = rgba[sIdx];
+      const g = rgba[sIdx + 1];
+      const b = rgba[sIdx + 2];
+      const a = rgba[sIdx + 3];
+
+      xorMask[dIdx] = b;
+      xorMask[dIdx + 1] = g;
+      xorMask[dIdx + 2] = r;
+      xorMask[dIdx + 3] = a;
+
+      if (a === 0) {
+        const byteIdx = y * andRowBytes + (x >> 3);
+        andMask[byteIdx] |= (0x80 >> (x & 7));
+      }
+    }
+  }
+
+  return Buffer.concat([header, xorMask, andMask]);
+}
+
+/**
+ * Render crisp vector-scaled warm parchment stock candlestick badge at any square size.
+ */
+function renderIconRgba(size) {
   const pixels = Buffer.alloc(size * size * 4);
   const s = size / 32;
 
@@ -139,17 +185,24 @@ function renderIconPng(size) {
   fillRoundedRect(23.2 * s, 5.5 * s, 1.4 * s, 15.8 * s, 0.5 * s, 196, 54, 54);
   fillRoundedRect(21.0 * s, 8.4 * s, 5.8 * s, 9.4 * s, 1.1 * s, 196, 54, 54);
 
-  return encodePngRgba(size, size, pixels);
+  return pixels;
 }
 
 /**
- * Pack multiple PNG images into a standard Windows .ico file.
+ * Pack standard Windows ICO:
+ * - <= 128px as uncompressed 32-bit BGRA BMP/DIB (100% compatible with GDI / Shell / Explorer)
+ * - 256px as PNG (Windows Vista+ standard)
  */
 function buildIco(sizes) {
-  const images = sizes.map((sz) => ({ size: sz, data: renderIconPng(sz) }));
+  const images = sizes.map((sz) => {
+    const rgba = renderIconRgba(sz);
+    const data = sz >= 256 ? encodePngRgba(sz, sz, rgba) : encodeBmpDib(sz, rgba);
+    return { size: sz, data };
+  });
+
   const header = Buffer.alloc(6);
-  header.writeUInt16LE(0, 0); // reserved
-  header.writeUInt16LE(1, 2); // type = ICO
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
   header.writeUInt16LE(images.length, 4);
 
   const dirEntries = [];
@@ -159,10 +212,10 @@ function buildIco(sizes) {
     const entry = Buffer.alloc(16);
     entry[0] = img.size >= 256 ? 0 : img.size;
     entry[1] = img.size >= 256 ? 0 : img.size;
-    entry[2] = 0; // color palette
-    entry[3] = 0; // reserved
-    entry.writeUInt16LE(1, 4); // planes
-    entry.writeUInt16LE(32, 6); // bpp
+    entry[2] = 0;
+    entry[3] = 0;
+    entry.writeUInt16LE(1, 4);
+    entry.writeUInt16LE(32, 6);
     entry.writeUInt32LE(img.data.length, 8);
     entry.writeUInt32LE(offset, 12);
     dirEntries.push(entry);
@@ -176,4 +229,4 @@ const assetsDir = path.resolve(__dirname, '../assets');
 fs.mkdirSync(assetsDir, { recursive: true });
 const icoPath = path.join(assetsDir, 'localstock.ico');
 fs.writeFileSync(icoPath, buildIco([16, 24, 32, 48, 64, 128, 256]));
-console.log('Generated ICO:', icoPath);
+console.log('Generated Windows-compatible ICO:', icoPath);
