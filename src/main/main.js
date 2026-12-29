@@ -23,8 +23,8 @@ let isClickThrough = false;
 let boundsSaveTimer = null;
 let resizeSession = null;
 
-const MIN_W = 310;
-const MAX_W = 820;
+const MIN_W = 300;
+const MAX_W = 920;
 const MIN_H = 180;
 const MAX_H = 960;
 
@@ -277,7 +277,7 @@ function updateTrayMenu() {
       label: '重置窗口位置与大小',
       click: () => {
         if (!mainWindow || mainWindow.isDestroyed()) return;
-        const resetBounds = getSafeBounds({ width: 372, height: 490, x: null, y: null });
+        const resetBounds = getSafeBounds({ width: 456, height: 490, x: null, y: null });
         mainWindow.setBounds(resetBounds);
         store.updateBounds(resetBounds);
         showMainWindow();

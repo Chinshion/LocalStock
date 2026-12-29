@@ -25,6 +25,7 @@
       hoverAutoOpen: false,
       chartPeriod: 'minute',
       compactMode: false,
+      sidebarCollapsed: false,
       skipTaskbar: false,
       autoLaunch: false,
       theme: 'parchment',
@@ -41,6 +42,7 @@
     searchResults: [],
     searchHighlightIdx: -1,
     dragSymbol: null,
+    dragCategoryId: null,
     activePopover: null, // 'opacity' | 'settings' | null
     modalState: null
   };
@@ -50,12 +52,14 @@
     appShell: document.getElementById('appShell'),
     syncDot: document.getElementById('syncDot'),
     updateTime: document.getElementById('updateTime'),
+    btnToggleSidebar: document.getElementById('btnToggleSidebar'),
     btnAddStock: document.getElementById('btnAddStock'),
     btnOpacity: document.getElementById('btnOpacity'),
     btnPin: document.getElementById('btnPin'),
     btnSettings: document.getElementById('btnSettings'),
     btnHide: document.getElementById('btnHide'),
     clickThroughNotice: document.getElementById('clickThroughNotice'),
+    categorySidebar: document.getElementById('categorySidebar'),
     categoryTabs: document.getElementById('categoryTabs'),
     btnAddCategory: document.getElementById('btnAddCategory'),
     searchPanel: document.getElementById('searchPanel'),
@@ -252,9 +256,9 @@
     });
 
     if (sortBy === 'custom') {
-      dom.footerHint.textContent = '点击行展开 K 线 · 点击表头排序';
+      dom.footerHint.textContent = '拖拽左侧分类排序 · 点击行看 K 线';
     } else {
-      dom.footerHint.textContent = `按${labels[sortBy]}${sortDir === 'desc' ? '降序' : '升序'} · 再点表头可恢复手动序`;
+      dom.footerHint.textContent = `按${labels[sortBy]}${sortDir === 'desc' ? '降序' : '升序'} · 再点表头恢复手动序`;
     }
   }
 
@@ -269,6 +273,8 @@
     document.documentElement.style.setProperty('--bg-alpha', String(s.bgOpacity));
     dom.appShell.classList.toggle('low-opacity', isLowOpacity);
     dom.appShell.classList.toggle('compact', Boolean(s.compactMode));
+    dom.categorySidebar.classList.toggle('collapsed', Boolean(s.sidebarCollapsed));
+    dom.btnToggleSidebar.classList.toggle('active', !s.sidebarCollapsed);
 
     dom.btnPin.classList.toggle('active', Boolean(s.alwaysOnTop));
     dom.btnHide.title = `隐藏到托盘 (${s.hotkey} 唤出)`;
@@ -322,13 +328,40 @@
 
   // ==================== Rendering ====================
 
+  function clearCategoryDragClasses() {
+    dom.categoryTabs
+      .querySelectorAll('.cat-drag-over-top, .cat-drag-over-bottom, .cat-drop-stock, .cat-dragging')
+      .forEach((el) => {
+        el.classList.remove('cat-drag-over-top', 'cat-drag-over-bottom', 'cat-drop-stock', 'cat-dragging');
+      });
+  }
+
+  async function reorderCategory(fromId, toId, insertAfter) {
+    if (!fromId || !toId || fromId === toId) return;
+    const fromIdx = state.categories.findIndex((c) => c.id === fromId);
+    if (fromIdx < 0) return;
+
+    const [moved] = state.categories.splice(fromIdx, 1);
+    let targetIdx = state.categories.findIndex((c) => c.id === toId);
+    if (targetIdx < 0) {
+      state.categories.push(moved);
+    } else {
+      if (insertAfter) targetIdx += 1;
+      state.categories.splice(targetIdx, 0, moved);
+    }
+
+    await persistCategories();
+    renderCategories();
+  }
+
   function renderCategories() {
     dom.categoryTabs.innerHTML = '';
 
     const totalUnique = getAllUniqueStocks().length;
     const allBtn = document.createElement('button');
     allBtn.className = `cat-tab${state.activeCategoryId === '__all__' ? ' active' : ''}`;
-    allBtn.innerHTML = `<span>全部</span><span class="cat-count">${totalUnique}</span>`;
+    allBtn.innerHTML = `<span class="cat-name">全部</span><span class="cat-count">${totalUnique}</span>`;
+    allBtn.title = `全部 (${totalUnique})`;
     allBtn.addEventListener('click', () => switchCategory('__all__'));
     dom.categoryTabs.appendChild(allBtn);
 
@@ -336,13 +369,70 @@
       const btn = document.createElement('button');
       btn.className = `cat-tab${state.activeCategoryId === cat.id ? ' active' : ''}`;
       btn.dataset.catId = cat.id;
-      btn.innerHTML = `<span>${escapeHtml(cat.name)}</span><span class="cat-count">${cat.stocks.length}</span>`;
+      btn.draggable = true;
+      btn.title = `${cat.name} (${cat.stocks.length}) — 拖拽调整顺序，双击重命名，右键管理`;
+      btn.innerHTML = `<span class="cat-name">${escapeHtml(cat.name)}</span><span class="cat-count">${cat.stocks.length}</span>`;
+
       btn.addEventListener('click', () => switchCategory(cat.id));
       btn.addEventListener('dblclick', () => openCategoryModal('rename', cat));
       btn.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         openCategoryContextMenu(e.clientX, e.clientY, cat, index);
       });
+
+      // Drag-and-drop category reordering + dropping a stock onto a category to move it
+      btn.addEventListener('dragstart', (e) => {
+        state.dragCategoryId = cat.id;
+        state.dragSymbol = null;
+        btn.classList.add('cat-dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `cat:${cat.id}`);
+      });
+
+      btn.addEventListener('dragend', () => {
+        state.dragCategoryId = null;
+        clearCategoryDragClasses();
+      });
+
+      btn.addEventListener('dragover', (e) => {
+        if (state.dragCategoryId && state.dragCategoryId !== cat.id) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const rect = btn.getBoundingClientRect();
+          const isBottom = e.clientY > rect.top + rect.height / 2;
+          btn.classList.toggle('cat-drag-over-top', !isBottom);
+          btn.classList.toggle('cat-drag-over-bottom', isBottom);
+        } else if (state.dragSymbol && cat.id !== state.activeCategoryId) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          btn.classList.add('cat-drop-stock');
+        }
+      });
+
+      btn.addEventListener('dragleave', () => {
+        btn.classList.remove('cat-drag-over-top', 'cat-drag-over-bottom', 'cat-drop-stock');
+      });
+
+      btn.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (state.dragCategoryId && state.dragCategoryId !== cat.id) {
+          const rect = btn.getBoundingClientRect();
+          const insertAfter = e.clientY > rect.top + rect.height / 2;
+          const fromId = state.dragCategoryId;
+          state.dragCategoryId = null;
+          clearCategoryDragClasses();
+          reorderCategory(fromId, cat.id, insertAfter);
+        } else if (state.dragSymbol) {
+          const draggedSym = state.dragSymbol;
+          state.dragSymbol = null;
+          clearCategoryDragClasses();
+          const stockObj = getVisibleStocks().find((s) => s.symbol === draggedSym);
+          if (stockObj && cat.id !== state.activeCategoryId) {
+            moveOrCopyStock(stockObj, cat.id, state.activeCategoryId !== '__all__');
+          }
+        }
+      });
+
       dom.categoryTabs.appendChild(btn);
     });
   }
@@ -373,7 +463,7 @@
       return;
     }
 
-    const canDrag = state.activeCategoryId !== '__all__' && (state.settings.sortBy || 'custom') === 'custom';
+    const canReorderRows = state.activeCategoryId !== '__all__' && (state.settings.sortBy || 'custom') === 'custom';
 
     stocks.forEach((stock) => {
       const quote = state.quotes.get(stock.symbol);
@@ -382,7 +472,7 @@
       const isSelected = state.drawerOpen && state.selectedStock && state.selectedStock.symbol === stock.symbol;
       row.className = `stock-row${isSelected ? ' selected' : ''}`;
       row.dataset.symbol = stock.symbol;
-      row.draggable = canDrag;
+      row.draggable = true;
 
       const nameText = (quote && quote.name) || stock.name || stock.symbol;
       const codeText = formatDisplayCode(stock, quote);
@@ -445,20 +535,24 @@
         openStockContextMenu(e.clientX, e.clientY, stock);
       });
 
-      if (canDrag) {
-        row.addEventListener('dragstart', (e) => {
-          state.dragSymbol = stock.symbol;
-          row.classList.add('dragging');
-          e.dataTransfer.effectAllowed = 'move';
-        });
-        row.addEventListener('dragend', () => {
-          state.dragSymbol = null;
-          row.classList.remove('dragging');
-          dom.stockList.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
-        });
+      row.addEventListener('dragstart', (e) => {
+        state.dragSymbol = stock.symbol;
+        state.dragCategoryId = null;
+        row.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', `stock:${stock.symbol}`);
+      });
+      row.addEventListener('dragend', () => {
+        state.dragSymbol = null;
+        row.classList.remove('dragging');
+        dom.stockList.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+        clearCategoryDragClasses();
+      });
+
+      if (canReorderRows) {
         row.addEventListener('dragover', (e) => {
-          e.preventDefault();
           if (state.dragSymbol && state.dragSymbol !== stock.symbol) {
+            e.preventDefault();
             row.classList.add('drag-over');
           }
         });
@@ -466,9 +560,9 @@
           row.classList.remove('drag-over');
         });
         row.addEventListener('drop', (e) => {
-          e.preventDefault();
-          row.classList.remove('drag-over');
           if (state.dragSymbol && state.dragSymbol !== stock.symbol) {
+            e.preventDefault();
+            row.classList.remove('drag-over');
             reorderStockInActiveCategory(state.dragSymbol, stock.symbol);
           }
         });
@@ -1080,7 +1174,7 @@
 
     if (index > 0) {
       items.push({
-        label: '左移分类',
+        label: '上移分类',
         action: async () => {
           const [c] = state.categories.splice(index, 1);
           state.categories.splice(index - 1, 0, c);
@@ -1091,7 +1185,7 @@
     }
     if (index < state.categories.length - 1) {
       items.push({
-        label: '右移分类',
+        label: '下移分类',
         action: async () => {
           const [c] = state.categories.splice(index, 1);
           state.categories.splice(index + 1, 0, c);
@@ -1239,6 +1333,9 @@
   // ==================== Event Bindings ====================
 
   function bindUIEvents() {
+    dom.btnToggleSidebar.addEventListener('click', () => {
+      updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed });
+    });
     dom.btnAddStock.addEventListener('click', () => toggleSearchPanel());
     dom.btnCloseSearch.addEventListener('click', () => toggleSearchPanel(false));
     dom.btnOpacity.addEventListener('click', (e) => {
@@ -1258,14 +1355,6 @@
       bridge.hideWindow();
     });
     dom.btnAddCategory.addEventListener('click', () => openCategoryModal('add'));
-
-    // Allow horizontal mouse-wheel scrolling on the category tab bar when many categories exist
-    dom.categoryTabs.addEventListener('wheel', (e) => {
-      if (Math.abs(e.deltaY) > 0 && dom.categoryTabs.scrollWidth > dom.categoryTabs.clientWidth) {
-        e.preventDefault();
-        dom.categoryTabs.scrollLeft += e.deltaY * 0.8;
-      }
-    }, { passive: false });
 
     // Column header sorting: click cycles desc -> asc -> custom
     dom.listHeader.addEventListener('click', (e) => {

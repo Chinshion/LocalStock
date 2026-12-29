@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_CONFIG = {
-  version: 3,
+  version: 4,
   categories: [
     {
       id: 'cat_watchlist',
@@ -46,6 +46,7 @@ const DEFAULT_CONFIG = {
     hoverAutoOpen: false,
     chartPeriod: 'minute', // 'minute' | 'day' | 'week' | 'month'
     compactMode: false,
+    sidebarCollapsed: false,
     skipTaskbar: false,
     autoLaunch: false,
     theme: 'parchment', // 'parchment' | 'dark'
@@ -54,7 +55,7 @@ const DEFAULT_CONFIG = {
     sortDir: 'desc' // 'desc' | 'asc'
   },
   windowBounds: {
-    width: 396,
+    width: 456,
     height: 490,
     x: null,
     y: null
@@ -142,6 +143,7 @@ class ConfigStore {
         ? s.chartPeriod
         : base.settings.chartPeriod;
       base.settings.compactMode = typeof s.compactMode === 'boolean' ? s.compactMode : base.settings.compactMode;
+      base.settings.sidebarCollapsed = typeof s.sidebarCollapsed === 'boolean' ? s.sidebarCollapsed : base.settings.sidebarCollapsed;
       base.settings.skipTaskbar = typeof s.skipTaskbar === 'boolean' ? s.skipTaskbar : base.settings.skipTaskbar;
       base.settings.autoLaunch = typeof s.autoLaunch === 'boolean' ? s.autoLaunch : base.settings.autoLaunch;
       if (!raw.version || raw.version < 2) {
@@ -161,12 +163,20 @@ class ConfigStore {
     }
 
     if (raw.windowBounds && typeof raw.windowBounds === 'object') {
+      let width = Math.round(clamp(raw.windowBounds.width, 280, 920, base.windowBounds.width));
+      let x = typeof raw.windowBounds.x === 'number' && Number.isFinite(raw.windowBounds.x)
+        ? Math.round(raw.windowBounds.x)
+        : null;
+      // One-time gentle widen when migrating from top-tab layout (< v4) to left-sidebar layout
+      if ((!raw.version || raw.version < 4) && !base.settings.sidebarCollapsed && width < 436) {
+        const delta = 446 - width;
+        width = 446;
+        if (x !== null) x = Math.max(0, x - delta);
+      }
       base.windowBounds = {
-        width: Math.round(clamp(raw.windowBounds.width, 260, 820, base.windowBounds.width)),
+        width,
         height: Math.round(clamp(raw.windowBounds.height, 180, 960, base.windowBounds.height)),
-        x: typeof raw.windowBounds.x === 'number' && Number.isFinite(raw.windowBounds.x)
-          ? Math.round(raw.windowBounds.x)
-          : null,
+        x,
         y: typeof raw.windowBounds.y === 'number' && Number.isFinite(raw.windowBounds.y)
           ? Math.round(raw.windowBounds.y)
           : null

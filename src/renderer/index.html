@@ -28,6 +28,12 @@
       </div>
 
       <div class="title-actions">
+        <button id="btnToggleSidebar" class="icon-btn active" title="展开/收起左侧分类栏">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+            <path d="M6 2.5v11" />
+          </svg>
+        </button>
         <button id="btnAddStock" class="icon-btn" title="添加股票 (Ctrl+F)">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <path d="M8 3.2v9.6M3.2 8h9.6" />
@@ -63,76 +69,84 @@
       鼠标穿透已开启（可在系统托盘右键取消）
     </div>
 
-    <!-- Category Tabs -->
-    <nav class="category-bar">
-      <div id="categoryTabs" class="category-tabs"></div>
-      <button id="btnAddCategory" class="cat-add-btn" title="新建分类">+</button>
-    </nav>
-
-    <!-- Stock Search Panel -->
-    <section id="searchPanel" class="search-panel hidden">
-      <div class="search-input-wrap">
-        <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-          <circle cx="7.2" cy="7.2" r="4.6" />
-          <path d="M10.8 10.8L14 14" />
-        </svg>
-        <input
-          id="searchInput"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="搜索代码/名称/拼音，如 600519、腾讯、NVDA..."
-        />
-        <button id="btnCloseSearch" class="search-clear-btn" title="关闭 (Esc)">×</button>
-      </div>
-      <div id="searchResults" class="search-results hidden"></div>
-    </section>
-
-    <!-- Watchlist Table Header -->
-    <div id="listHeader" class="list-header">
-      <span class="col-name">股票</span>
-      <span class="col-spark">分时</span>
-      <button class="col-sort col-volratio" data-sort="volumeRatio" title="点击按量比排序">量比<span class="sort-arrow"></span></button>
-      <button class="col-sort col-price" data-sort="price" title="点击按最新价排序">最新价<span class="sort-arrow"></span></button>
-      <button class="col-sort col-pct" data-sort="changePct" title="点击按涨跌幅排序">涨跌幅<span class="sort-arrow"></span></button>
-    </div>
-
-    <!-- Stock Rows -->
-    <main id="stockList" class="stock-list"></main>
-
-    <!-- Expandable Compact K-Line & Intraday Panel -->
-    <section id="klineDrawer" class="kline-drawer hidden">
-      <div class="kline-header">
-        <div class="kline-title-group">
-          <span id="klineMarketBadge" class="market-badge">沪</span>
-          <span id="klineName" class="kline-name">--</span>
-          <span id="klineCode" class="kline-code">----</span>
-          <span id="klinePrice" class="kline-price">--</span>
-          <span id="klineChange" class="kline-change">--</span>
+    <!-- Main Workspace: Left Category Sidebar + Right Stock Content -->
+    <div class="workspace-body">
+      <!-- Left Category Sidebar (Drag to reorder) -->
+      <aside id="categorySidebar" class="category-sidebar">
+        <div id="categoryTabs" class="category-tabs"></div>
+        <div class="sidebar-footer">
+          <button id="btnAddCategory" class="cat-add-btn" title="新建分类">+ 新建</button>
         </div>
-        <div class="kline-controls">
-          <div id="klinePeriodTabs" class="period-tabs">
-            <button data-period="minute" class="period-btn active">分时</button>
-            <button data-period="day" class="period-btn">日K</button>
-            <button data-period="week" class="period-btn">周K</button>
-            <button data-period="month" class="period-btn">月K</button>
+      </aside>
+
+      <!-- Right Stock Content Pane -->
+      <div class="content-pane">
+        <!-- Stock Search Panel -->
+        <section id="searchPanel" class="search-panel hidden">
+          <div class="search-input-wrap">
+            <svg class="search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <circle cx="7.2" cy="7.2" r="4.6" />
+              <path d="M10.8 10.8L14 14" />
+            </svg>
+            <input
+              id="searchInput"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="搜索代码/名称/拼音，如 600519、腾讯、NVDA..."
+            />
+            <button id="btnCloseSearch" class="search-clear-btn" title="关闭 (Esc)">×</button>
           </div>
-          <button id="btnCloseKline" class="kline-close-btn" title="收起 K 线">×</button>
+          <div id="searchResults" class="search-results hidden"></div>
+        </section>
+
+        <!-- Watchlist Table Header -->
+        <div id="listHeader" class="list-header">
+          <span class="col-name">股票</span>
+          <span class="col-spark">分时</span>
+          <button class="col-sort col-volratio" data-sort="volumeRatio" title="点击按量比排序">量比<span class="sort-arrow"></span></button>
+          <button class="col-sort col-price" data-sort="price" title="点击按最新价排序">最新价<span class="sort-arrow"></span></button>
+          <button class="col-sort col-pct" data-sort="changePct" title="点击按涨跌幅排序">涨跌幅<span class="sort-arrow"></span></button>
         </div>
-      </div>
 
-      <div id="klineStats" class="kline-stats">
-        <span>开 --</span>
-        <span>高 --</span>
-        <span>低 --</span>
-        <span>量 --</span>
-      </div>
+        <!-- Stock Rows -->
+        <main id="stockList" class="stock-list"></main>
 
-      <div class="kline-canvas-wrap">
-        <canvas id="klineCanvas"></canvas>
-        <div id="klineLoading" class="kline-overlay hidden">加载行情中...</div>
+        <!-- Expandable Compact K-Line & Intraday Panel -->
+        <section id="klineDrawer" class="kline-drawer hidden">
+          <div class="kline-header">
+            <div class="kline-title-group">
+              <span id="klineMarketBadge" class="market-badge">沪</span>
+              <span id="klineName" class="kline-name">--</span>
+              <span id="klineCode" class="kline-code">----</span>
+              <span id="klinePrice" class="kline-price">--</span>
+              <span id="klineChange" class="kline-change">--</span>
+            </div>
+            <div class="kline-controls">
+              <div id="klinePeriodTabs" class="period-tabs">
+                <button data-period="minute" class="period-btn active">分时</button>
+                <button data-period="day" class="period-btn">日K</button>
+                <button data-period="week" class="period-btn">周K</button>
+                <button data-period="month" class="period-btn">月K</button>
+              </div>
+              <button id="btnCloseKline" class="kline-close-btn" title="收起 K 线">×</button>
+            </div>
+          </div>
+
+          <div id="klineStats" class="kline-stats">
+            <span>开 --</span>
+            <span>高 --</span>
+            <span>低 --</span>
+            <span>量 --</span>
+          </div>
+
+          <div class="kline-canvas-wrap">
+            <canvas id="klineCanvas"></canvas>
+            <div id="klineLoading" class="kline-overlay hidden">加载行情中...</div>
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
 
     <!-- Footer Status Bar -->
     <footer class="footer-bar">
