@@ -11,6 +11,9 @@ contextBridge.exposeInMainWorld('stockBridge', {
   quitApp: () => ipcRenderer.invoke('window:quit'),
   setClickThrough: (enabled) => ipcRenderer.invoke('window:set-click-through', enabled),
   adjustHeight: (deltaHeight) => ipcRenderer.invoke('window:adjust-height', deltaHeight),
+  startResize: (dir) => ipcRenderer.send('window:resize-start', dir),
+  moveResize: () => ipcRenderer.send('window:resize-move'),
+  endResize: () => ipcRenderer.send('window:resize-end'),
 
   // Stock data
   getQuotes: (symbols) => ipcRenderer.invoke('stock:quotes', symbols),

@@ -21,6 +21,12 @@ let isQuitting = false;
 let currentHotkey = null;
 let isClickThrough = false;
 let boundsSaveTimer = null;
+let resizeSession = null;
+
+const MIN_W = 310;
+const MAX_W = 820;
+const MIN_H = 180;
+const MAX_H = 960;
 
 // Single-instance guard
 const gotLock = app.requestSingleInstanceLock();
@@ -166,14 +172,15 @@ function createMainWindow() {
     height: bounds.height,
     x: bounds.x,
     y: bounds.y,
-    minWidth: 310,
-    minHeight: 180,
-    maxWidth: 820,
-    maxHeight: 960,
+    minWidth: MIN_W,
+    minHeight: MIN_H,
+    maxWidth: MAX_W,
+    maxHeight: MAX_H,
     icon,
     title: 'LocalStock',
     frame: false,
     transparent: true,
+    thickFrame: false,
     backgroundColor: '#00000000',
     hasShadow: false,
     resizable: true,
@@ -374,14 +381,67 @@ function registerIpcHandlers() {
     const b = mainWindow.getBounds();
     const display = screen.getDisplayMatching(b).workArea;
     const nextHeight = Math.min(
-      Math.max(b.height + Math.round(deltaHeight), 180),
-      Math.min(920, display.height - 24)
+      Math.max(b.height + Math.round(deltaHeight), MIN_H),
+      Math.min(MAX_H, display.height - 24)
     );
     let nextY = b.y;
     if (nextY + nextHeight > display.y + display.height) {
       nextY = Math.max(display.y, display.y + display.height - nextHeight);
     }
     mainWindow.setBounds({ x: b.x, y: nextY, width: b.width, height: nextHeight });
+  });
+
+  // DPI-safe custom resize handlers (replaces Windows thickFrame to prevent white caption bar artifact)
+  ipcMain.on('window:resize-start', (_, dir) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    resizeSession = {
+      dir: String(dir || ''),
+      startCursor: screen.getCursorScreenPoint(),
+      startBounds: mainWindow.getBounds()
+    };
+  });
+
+  ipcMain.on('window:resize-move', () => {
+    if (!resizeSession || !mainWindow || mainWindow.isDestroyed()) return;
+    const cur = screen.getCursorScreenPoint();
+    const dx = cur.x - resizeSession.startCursor.x;
+    const dy = cur.y - resizeSession.startCursor.y;
+    const sb = resizeSession.startBounds;
+    const dir = resizeSession.dir;
+
+    let x = sb.x;
+    let y = sb.y;
+    let width = sb.width;
+    let height = sb.height;
+
+    if (dir.includes('e')) {
+      width = Math.min(MAX_W, Math.max(MIN_W, sb.width + dx));
+    }
+    if (dir.includes('s')) {
+      height = Math.min(MAX_H, Math.max(MIN_H, sb.height + dy));
+    }
+    if (dir.includes('w')) {
+      const right = sb.x + sb.width;
+      width = Math.min(MAX_W, Math.max(MIN_W, sb.width - dx));
+      x = right - width;
+    }
+    if (dir.includes('n')) {
+      const bottom = sb.y + sb.height;
+      height = Math.min(MAX_H, Math.max(MIN_H, sb.height - dy));
+      y = bottom - height;
+    }
+
+    mainWindow.setBounds({
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.round(width),
+      height: Math.round(height)
+    });
+  });
+
+  ipcMain.on('window:resize-end', () => {
+    resizeSession = null;
+    scheduleSaveBounds();
   });
 
   // Stock market APIs

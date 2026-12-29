@@ -1527,6 +1527,47 @@
     bridge.onClickThroughChanged((enabled) => {
       dom.clickThroughNotice.classList.toggle('hidden', !enabled);
     });
+
+    // Custom frameless resize handles
+    let activeResizeDir = null;
+    let resizeRaf = 0;
+
+    document.querySelectorAll('.resize-handle').forEach((handle) => {
+      handle.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        activeResizeDir = handle.dataset.resize;
+        handle.setPointerCapture(e.pointerId);
+        bridge.startResize(activeResizeDir);
+      });
+
+      handle.addEventListener('pointermove', () => {
+        if (!activeResizeDir || resizeRaf) return;
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = 0;
+          if (activeResizeDir) bridge.moveResize();
+        });
+      });
+
+      const stopResize = (e) => {
+        if (!activeResizeDir) return;
+        activeResizeDir = null;
+        if (resizeRaf) {
+          cancelAnimationFrame(resizeRaf);
+          resizeRaf = 0;
+        }
+        try {
+          handle.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        bridge.endResize();
+      };
+
+      handle.addEventListener('pointerup', stopResize);
+      handle.addEventListener('pointercancel', stopResize);
+    });
   }
 
   // ==================== Bootstrap ====================
