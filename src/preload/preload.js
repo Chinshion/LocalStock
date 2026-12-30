@@ -32,5 +32,15 @@ contextBridge.exposeInMainWorld('stockBridge', {
     const listener = (_, enabled) => handler(enabled);
     ipcRenderer.on('window:click-through-changed', listener);
     return () => ipcRenderer.removeListener('window:click-through-changed', listener);
+  },
+  onVisibilityChanged: (handler) => {
+    const listener = (_, visible) => handler(visible);
+    ipcRenderer.on('window:visibility-changed', listener);
+    return () => ipcRenderer.removeListener('window:visibility-changed', listener);
+  },
+  onSystemResume: (handler) => {
+    const listener = () => handler();
+    ipcRenderer.on('system:resume', listener);
+    return () => ipcRenderer.removeListener('system:resume', listener);
   }
 });

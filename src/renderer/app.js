@@ -44,7 +44,9 @@
     dragSymbol: null,
     dragCategoryId: null,
     activePopover: null, // 'opacity' | 'settings' | null
-    modalState: null
+    modalState: null,
+    isWindowVisible: true,
+    isFetchingQuotes: false
   };
 
   // DOM references
@@ -776,11 +778,15 @@
       if (!cached) dom.klineLoading.classList.remove('hidden');
       try {
         const data = await bridge.getIntraday(stock.symbol, fullCode);
-        state.intradayCache.set(stock.symbol, { ts: Date.now(), data });
-        if (seq === chartRequestSeq && state.drawerOpen && state.selectedStock.symbol === stock.symbol) {
+        if (data && Array.isArray(data.points) && data.points.length >= 2) {
+          state.intradayCache.set(stock.symbol, { ts: Date.now(), data });
+          if (seq === chartRequestSeq && state.drawerOpen && state.selectedStock.symbol === stock.symbol) {
+            miniChart.setData('minute', data, state.quotes.get(stock.symbol), getChartOptions());
+          }
+          redrawAllSparklines();
+        } else if (!cached && seq === chartRequestSeq && state.drawerOpen && state.selectedStock.symbol === stock.symbol) {
           miniChart.setData('minute', data, state.quotes.get(stock.symbol), getChartOptions());
         }
-        redrawAllSparklines();
       } catch (err) {
         console.error('[Intraday]', err);
       } finally {
@@ -812,10 +818,13 @@
 
   // ==================== Data Fetching ====================
 
-  async function refreshQuotes() {
+  async function refreshQuotes(force = false) {
     const stocks = getAllUniqueStocks();
     if (stocks.length === 0) return;
+    if (!force && !state.isWindowVisible) return;
+    if (state.isFetchingQuotes) return;
 
+    state.isFetchingQuotes = true;
     dom.syncDot.classList.remove('error');
     dom.syncDot.classList.add('syncing');
 
@@ -829,21 +838,25 @@
         updatedAny = true;
       }
 
+      if (!updatedAny) {
+        dom.syncDot.classList.add('error');
+        return;
+      }
+
       // Sync latest fullCode / names back into category definitions silently
-      if (updatedAny) {
-        for (const cat of state.categories) {
-          for (const s of cat.stocks) {
-            const q = state.quotes.get(s.symbol);
-            if (q) {
-              if (q.fullCode && q.fullCode !== s.fullCode) s.fullCode = q.fullCode;
-              if (q.name && !s.name) s.name = q.name;
-            }
+      for (const cat of state.categories) {
+        for (const s of cat.stocks) {
+          const q = state.quotes.get(s.symbol);
+          if (q) {
+            if (q.fullCode && q.fullCode !== s.fullCode) s.fullCode = q.fullCode;
+            if (q.name && !s.name) s.name = q.name;
           }
         }
       }
 
       const now = new Date();
       dom.updateTime.textContent = now.toTimeString().slice(0, 8);
+      dom.updateTime.title = '点击立即刷新行情';
       updateStockRowsInPlace();
       if (state.drawerOpen) {
         updateKlineHeader();
@@ -852,23 +865,25 @@
       console.error('[Quotes]', err);
       dom.syncDot.classList.add('error');
     } finally {
+      state.isFetchingQuotes = false;
       dom.syncDot.classList.remove('syncing');
     }
   }
 
   async function refreshVisibleSparklines(force = false) {
+    if (!force && !state.isWindowVisible) return;
     const stocks = getVisibleStocks();
     const now = Date.now();
     const queue = stocks.filter((s) => {
       if (force) return true;
       const c = state.intradayCache.get(s.symbol);
-      return !c || now - c.ts > 55000;
+      return !c || now - c.ts > 85000;
     });
 
     if (queue.length === 0) return;
 
-    // Fetch up to 3 concurrently to keep UI snappy without hammering remote servers
-    const concurrency = 3;
+    // Gentle concurrency (2) avoids tripping upstream WAF rate limits
+    const concurrency = 2;
     let cursor = 0;
 
     async function worker() {
@@ -878,6 +893,10 @@
         const fullCode = (quote && quote.fullCode) || stock.fullCode || stock.symbol;
         try {
           const data = await bridge.getIntraday(stock.symbol, fullCode);
+          // Never overwrite an already-valid sparkline with empty data on transient error
+          if (!data || !Array.isArray(data.points) || data.points.length < 2) {
+            continue;
+          }
           state.intradayCache.set(stock.symbol, { ts: Date.now(), data });
           const canvas = dom.stockList.querySelector(
             `.spark-canvas[data-spark-symbol="${CSS.escape(stock.symbol)}"]`
@@ -907,12 +926,16 @@
     if (intradayTimer) clearInterval(intradayTimer);
 
     quoteTimer = setInterval(() => {
-      refreshQuotes();
+      if (state.isWindowVisible) {
+        refreshQuotes(false);
+      }
     }, state.settings.refreshIntervalMs);
 
     intradayTimer = setInterval(() => {
-      refreshVisibleSparklines(true);
-    }, 60000);
+      if (state.isWindowVisible) {
+        refreshVisibleSparklines(true);
+      }
+    }, 90000);
   }
 
   // ==================== Stock & Category Operations ====================
@@ -1567,11 +1590,27 @@
 
     dom.btnRefreshNow.addEventListener('click', async () => {
       closePopovers();
-      await refreshQuotes();
+      await refreshQuotes(true);
       await refreshVisibleSparklines(true);
       if (state.drawerOpen) await loadChartForSelected(true);
       showToast('行情已刷新');
     });
+
+    // Click timestamp/dot in titlebar for quick manual refresh
+    const manualRefresh = async (e) => {
+      e.stopPropagation();
+      await refreshQuotes(true);
+      refreshVisibleSparklines(true);
+      if (state.drawerOpen) loadChartForSelected(true);
+      showToast('已刷新行情');
+    };
+    dom.updateTime.style.cursor = 'pointer';
+    dom.updateTime.style.webkitAppRegion = 'no-drag';
+    dom.updateTime.title = '点击立即刷新行情';
+    dom.updateTime.addEventListener('click', manualRefresh);
+    dom.syncDot.style.cursor = 'pointer';
+    dom.syncDot.style.webkitAppRegion = 'no-drag';
+    dom.syncDot.addEventListener('click', manualRefresh);
 
     dom.btnQuitApp.addEventListener('click', () => {
       bridge.quitApp();
@@ -1623,6 +1662,30 @@
 
     bridge.onClickThroughChanged((enabled) => {
       dom.clickThroughNotice.classList.toggle('hidden', !enabled);
+    });
+
+    bridge.onVisibilityChanged((visible) => {
+      state.isWindowVisible = Boolean(visible);
+      if (state.isWindowVisible) {
+        refreshQuotes(true);
+        refreshVisibleSparklines(false);
+        if (state.drawerOpen) loadChartForSelected(false);
+      }
+    });
+
+    bridge.onSystemResume(() => {
+      if (state.isWindowVisible) {
+        refreshQuotes(true);
+        refreshVisibleSparklines(true);
+        if (state.drawerOpen) loadChartForSelected(true);
+      }
+    });
+
+    window.addEventListener('online', () => {
+      if (state.isWindowVisible) {
+        refreshQuotes(true);
+        refreshVisibleSparklines(true);
+      }
     });
 
     // Custom frameless resize handles

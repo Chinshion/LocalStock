@@ -7,6 +7,7 @@ const {
   globalShortcut,
   ipcMain,
   nativeImage,
+  powerMonitor,
   screen
 } = require('electron');
 
@@ -193,7 +194,8 @@ function createMainWindow() {
       preload: path.join(__dirname, '../preload/preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      backgroundThrottling: false
     }
   });
 
@@ -213,6 +215,18 @@ function createMainWindow() {
 
   mainWindow.on('move', scheduleSaveBounds);
   mainWindow.on('resize', scheduleSaveBounds);
+
+  mainWindow.on('show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:visibility-changed', true);
+    }
+  });
+
+  mainWindow.on('hide', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('window:visibility-changed', false);
+    }
+  });
 
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
@@ -473,6 +487,14 @@ app.whenReady().then(() => {
   if (!res.ok) {
     console.warn('[Hotkey]', res.error);
   }
+
+  const notifyResume = () => {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.webContents.send('system:resume');
+    }
+  };
+  powerMonitor.on('resume', notifyResume);
+  powerMonitor.on('unlock-screen', notifyResume);
 });
 
 app.on('will-quit', () => {
