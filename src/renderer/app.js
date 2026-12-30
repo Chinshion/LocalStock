@@ -1112,6 +1112,15 @@
     dom.contextMenu.innerHTML = '';
   }
 
+  function positionContextMenu(anchorX, anchorY) {
+    const menuW = dom.contextMenu.offsetWidth || 160;
+    const menuH = dom.contextMenu.offsetHeight || 160;
+    const left = Math.min(anchorX, window.innerWidth - menuW - 6);
+    const top = Math.min(anchorY, window.innerHeight - menuH - 6);
+    dom.contextMenu.style.left = `${Math.max(6, left)}px`;
+    dom.contextMenu.style.top = `${Math.max(6, top)}px`;
+  }
+
   function showContextMenu(x, y, items) {
     closePopovers();
     dom.contextMenu.innerHTML = '';
@@ -1130,6 +1139,48 @@
         dom.contextMenu.appendChild(lbl);
         return;
       }
+      if (item.type === 'group') {
+        const toggleBtn = document.createElement('button');
+        toggleBtn.className = 'ctx-item';
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = item.label;
+        const caret = document.createElement('span');
+        caret.className = 'ctx-caret';
+        caret.textContent = '▸';
+        toggleBtn.appendChild(labelSpan);
+        toggleBtn.appendChild(caret);
+
+        const subList = document.createElement('div');
+        subList.className = 'ctx-sublist hidden';
+        (item.children || []).forEach((child) => {
+          const cBtn = document.createElement('button');
+          cBtn.className = 'ctx-item';
+          cBtn.textContent = child.label;
+          cBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            hideContextMenu();
+            child.action();
+          });
+          subList.appendChild(cBtn);
+        });
+
+        toggleBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const willOpen = subList.classList.contains('hidden');
+          dom.contextMenu.querySelectorAll('.ctx-sublist').forEach((el) => el.classList.add('hidden'));
+          dom.contextMenu.querySelectorAll('.ctx-caret').forEach((el) => { el.textContent = '▸'; });
+          if (willOpen) {
+            subList.classList.remove('hidden');
+            caret.textContent = '▾';
+          }
+          positionContextMenu(x, y);
+        });
+
+        dom.contextMenu.appendChild(toggleBtn);
+        dom.contextMenu.appendChild(subList);
+        return;
+      }
+
       const btn = document.createElement('button');
       btn.className = `ctx-item${item.danger ? ' danger' : ''}`;
       btn.textContent = item.label;
@@ -1141,51 +1192,52 @@
     });
 
     dom.contextMenu.classList.remove('hidden');
-    const menuW = dom.contextMenu.offsetWidth || 150;
-    const menuH = dom.contextMenu.offsetHeight || 160;
-    const left = Math.min(x, window.innerWidth - menuW - 6);
-    const top = Math.min(y, window.innerHeight - menuH - 6);
-    dom.contextMenu.style.left = `${Math.max(6, left)}px`;
-    dom.contextMenu.style.top = `${Math.max(6, top)}px`;
+    positionContextMenu(x, y);
   }
 
   function openStockContextMenu(x, y, stock) {
+    const activeCat = getActiveCategory();
+    const isAllView = state.activeCategoryId === '__all__';
     const items = [
       { label: '查看分时 / K线', action: () => openKlineDrawer(stock) }
     ];
 
-    if (state.activeCategoryId !== '__all__') {
+    if (!isAllView) {
       items.push({ label: '置顶到列表首位', action: () => pinStockToTop(stock.symbol) });
     }
+
+    // Keep remove action directly visible near the top regardless of how many categories exist
+    items.push({
+      label: isAllView
+        ? '从全部分类彻底移除'
+        : `从「${activeCat ? activeCat.name : '当前分类'}」移除`,
+      danger: true,
+      action: () => removeStockFromActive(stock.symbol)
+    });
 
     const otherCats = state.categories.filter((c) => c.id !== state.activeCategoryId);
     if (otherCats.length > 0) {
       items.push({ type: 'divider' });
-      items.push({ type: 'label', label: state.activeCategoryId === '__all__' ? '添加到分类' : '移动到分类' });
-      otherCats.forEach((cat) => {
-        items.push({
+      items.push({
+        type: 'group',
+        label: isAllView ? `添加到分类 (${otherCats.length})` : `移动到分类 (${otherCats.length})`,
+        children: otherCats.map((cat) => ({
           label: `→ ${cat.name}`,
-          action: () => moveOrCopyStock(stock, cat.id, state.activeCategoryId !== '__all__')
-        });
+          action: () => moveOrCopyStock(stock, cat.id, !isAllView)
+        }))
       });
 
-      if (state.activeCategoryId !== '__all__') {
-        items.push({ type: 'label', label: '复制到分类' });
-        otherCats.forEach((cat) => {
-          items.push({
+      if (!isAllView) {
+        items.push({
+          type: 'group',
+          label: `复制到分类 (${otherCats.length})`,
+          children: otherCats.map((cat) => ({
             label: `+ ${cat.name}`,
             action: () => moveOrCopyStock(stock, cat.id, false)
-          });
+          }))
         });
       }
     }
-
-    items.push({ type: 'divider' });
-    items.push({
-      label: state.activeCategoryId === '__all__' ? '从全部分类移除' : '从当前分类移除',
-      danger: true,
-      action: () => removeStockFromActive(stock.symbol)
-    });
 
     showContextMenu(x, y, items);
   }
