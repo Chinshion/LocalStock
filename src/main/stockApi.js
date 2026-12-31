@@ -372,70 +372,157 @@ async function fetchQuotes(symbols) {
 }
 
 /**
- * Search stocks across A-shares, HK, and US via Tencent Smartbox.
+ * Search stocks via Eastmoney Suggest (covers 北证/京A/北证50, A-shares, ETFs, HK, US).
+ */
+async function searchEastmoneyStocks(query) {
+  const url =
+    `https://searchapi.eastmoney.com/api/suggest/get?input=${encodeURIComponent(query)}` +
+    `&type=14&count=12&token=D43BF722C8E33BDC906FB84D85E326E8`;
+  const text = await fetchText(url, 'utf-8', 5000);
+  const json = JSON.parse(text);
+  const rows = json && json.QuotationCodeTable && json.QuotationCodeTable.Data;
+  if (!Array.isArray(rows)) return [];
+
+  const results = [];
+  for (const row of rows) {
+    const code = String(row.Code || '').trim().toUpperCase();
+    const name = String(row.Name || '').trim();
+    const mkt = String(row.MktNum || '').trim();
+    const sec = String(row.SecurityTypeName || '').trim();
+    const cls = String(row.Classify || '').trim().toUpperCase();
+    if (!code || !name) continue;
+    // Skip OTC open-ended mutual funds / bonds / futures not supported by exchange quote feeds
+    if (cls === 'OTCFUND' || sec === '基金' || cls === 'BOND' || cls === 'FUTURES') continue;
+
+    let market = '';
+    let symbol = '';
+    let fullCode = '';
+    let displayCode = code;
+    let type = sec === '指数' ? 'ZS' : sec === 'ETF' ? 'ETF' : 'GP';
+
+    if (sec === '京A' || cls === 'NEEQ' || (mkt === '0' && /^(43|83|87|88|899|92)\d+$/.test(code))) {
+      market = 'bj';
+      symbol = `bj${code}`;
+      fullCode = symbol;
+      if (sec !== '指数') type = 'GP-BJ';
+    } else if (mkt === '1') {
+      market = 'sh';
+      symbol = `sh${code}`;
+      fullCode = symbol;
+    } else if (mkt === '0') {
+      market = 'sz';
+      symbol = `sz${code}`;
+      fullCode = symbol;
+    } else if (mkt === '116') {
+      market = 'hk';
+      symbol = `hk${code}`;
+      fullCode = symbol;
+    } else if (mkt === '105' || mkt === '106' || mkt === '107') {
+      market = 'us';
+      const suffix = mkt === '105' ? 'OQ' : mkt === '106' ? 'N' : 'AM';
+      fullCode = `us${code}.${suffix}`;
+      symbol = toQuoteSymbol(fullCode);
+      usFullCodeCache.set(symbol, fullCode);
+      usSecidCache.set(symbol, `${mkt}.${code}`);
+    } else {
+      continue;
+    }
+
+    results.push({
+      symbol,
+      fullCode,
+      displayCode,
+      name,
+      pinyin: String(row.PinYin || '').toLowerCase(),
+      market,
+      type
+    });
+  }
+  return results;
+}
+
+/**
+ * Search stocks across A-shares (沪/深/北证), HK, and US.
+ * Merges Eastmoney Suggest (full 北证/京A/北证50 support) + Tencent Smartbox.
  * @param {string} query
  */
 async function searchStocks(query) {
   const q = String(query || '').trim();
   if (!q) return [];
 
-  const url = `https://smartbox.gtimg.cn/s3/?v=2&q=${encodeURIComponent(q)}&t=all`;
-  const text = await fetchText(url, 'utf-8');
-  const match = text.match(/v_hint="([^"]*)"/);
-  if (!match || !match[1]) return [];
+  const fetchTencent = async () => {
+    const url = `https://smartbox.gtimg.cn/s3/?v=2&q=${encodeURIComponent(q)}&t=all`;
+    const text = await fetchText(url, 'utf-8', 5000);
+    const match = text.match(/v_hint="([^"]*)"/);
+    if (!match || !match[1] || match[1] === 'N') return [];
 
-  const rawItems = match[1].split('^').filter(Boolean);
-  const supportedMarkets = new Set(['sh', 'sz', 'bj', 'hk', 'us']);
-  const results = [];
+    const rawItems = match[1].split('^').filter(Boolean);
+    const supportedMarkets = new Set(['sh', 'sz', 'bj', 'hk', 'us']);
+    const list = [];
+
+    for (const raw of rawItems) {
+      const parts = raw.split('~');
+      if (parts.length < 4) continue;
+      const market = parts[0].toLowerCase();
+      if (!supportedMarkets.has(market)) continue;
+
+      const rawCode = parts[1].trim();
+      const name = decodeUnicodeEscapes(parts[2] || '').trim();
+      const pinyin = (parts[3] || '').trim();
+      const type = (parts[4] || 'GP').trim();
+
+      let symbol;
+      let fullCode;
+      let displayCode;
+
+      if (market === 'us') {
+        const upper = rawCode.toUpperCase();
+        fullCode = 'us' + upper;
+        symbol = toQuoteSymbol(fullCode);
+        displayCode = upper.startsWith('.') ? upper : upper.split('.')[0];
+        if (fullCode.includes('.')) {
+          usFullCodeCache.set(symbol, fullCode);
+        }
+      } else {
+        const cleanCode = rawCode.toUpperCase();
+        symbol = market + cleanCode;
+        fullCode = symbol;
+        displayCode = cleanCode;
+      }
+
+      list.push({
+        symbol,
+        fullCode,
+        displayCode,
+        name: name || displayCode,
+        pinyin,
+        market,
+        type
+      });
+    }
+    return list;
+  };
+
+  const [emRes, txRes] = await Promise.allSettled([
+    searchEastmoneyStocks(q),
+    fetchTencent()
+  ]);
+
+  const emList = emRes.status === 'fulfilled' ? emRes.value : [];
+  const txList = txRes.status === 'fulfilled' ? txRes.value : [];
+
+  const merged = [];
   const seen = new Set();
 
-  for (const raw of rawItems) {
-    const parts = raw.split('~');
-    if (parts.length < 4) continue;
-    const market = parts[0].toLowerCase();
-    if (!supportedMarkets.has(market)) continue;
-
-    const rawCode = parts[1].trim();
-    const name = decodeUnicodeEscapes(parts[2] || '').trim();
-    const pinyin = (parts[3] || '').trim();
-    const type = (parts[4] || 'GP').trim();
-
-    let symbol;
-    let fullCode;
-    let displayCode;
-
-    if (market === 'us') {
-      const upper = rawCode.toUpperCase();
-      fullCode = 'us' + upper;
-      symbol = toQuoteSymbol(fullCode);
-      displayCode = upper.startsWith('.') ? upper : upper.split('.')[0];
-      if (fullCode.includes('.')) {
-        usFullCodeCache.set(symbol, fullCode);
-      }
-    } else {
-      const cleanCode = rawCode.toUpperCase();
-      symbol = market + cleanCode;
-      fullCode = symbol;
-      displayCode = cleanCode;
-    }
-
-    if (seen.has(symbol)) continue;
-    seen.add(symbol);
-
-    results.push({
-      symbol,
-      fullCode,
-      displayCode,
-      name: name || displayCode,
-      pinyin,
-      market,
-      type
-    });
-
-    if (results.length >= 16) break;
+  // Prioritize Eastmoney items first for 北证 (Tencent Smartbox omits BSE), then interleave/dedupe
+  for (const item of [...emList, ...txList]) {
+    if (seen.has(item.symbol)) continue;
+    seen.add(item.symbol);
+    merged.push(item);
+    if (merged.length >= 16) break;
   }
 
-  return results;
+  return merged;
 }
 
 /**
@@ -722,6 +809,54 @@ async function fetchKline(symbol, fullCode, period = 'day', count = 90) {
     }
   }
 
+  const fetchEastmoneyKline = async () => {
+    const kltMap = { day: 101, week: 102, month: 103 };
+    const emCandidates = buildEastmoneySecidCandidates(qSym, resolvedFullCode);
+    for (const secid of emCandidates) {
+      try {
+        const url =
+          `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${encodeURIComponent(secid)}` +
+          `&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56&klt=${kltMap[validPeriod]}&fqt=1&end=20500101&lmt=${count}`;
+        const text = await fetchText(url, 'utf-8', 7000);
+        const json = JSON.parse(text);
+        const klines = json && json.data && json.data.klines;
+        if (!Array.isArray(klines) || klines.length === 0) continue;
+
+        const bars = klines
+          .map((row) => {
+            const p = String(row).split(',');
+            return {
+              date: p[0],
+              open: toNum(p[1]),
+              close: toNum(p[2]),
+              high: toNum(p[3]),
+              low: toNum(p[4]),
+              volume: toNum(p[5])
+            };
+          })
+          .filter((b) => b.close > 0);
+
+        if (bars.length > 0) {
+          return {
+            symbol: qSym,
+            fullCode: resolvedFullCode,
+            period: validPeriod,
+            bars
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  };
+
+  // Beijing Stock Exchange (北证/京A/北证50): Tencent only returns 1 bar, so use Eastmoney first
+  if (market === 'bj') {
+    const emBj = await fetchEastmoneyKline();
+    if (emBj) return emBj;
+  }
+
   const pathSeg = market === 'us' ? 'usfqkline/get' : 'fqkline/get';
   const hosts = ['ifzq.gtimg.cn', 'web.ifzq.gtimg.cn'];
   const candidates = market === 'us' && resolvedFullCode !== qSym
@@ -754,7 +889,7 @@ async function fetchKline(symbol, fullCode, period = 'day', count = 90) {
           bars.push({ date, open, close, high, low, volume });
         }
 
-        if (bars.length > 0) {
+        if (bars.length >= 2 || (bars.length > 0 && count <= 2)) {
           return {
             symbol: qSym,
             fullCode: codeParam,
@@ -769,44 +904,8 @@ async function fetchKline(symbol, fullCode, period = 'day', count = 90) {
   }
 
   // Fallback to Eastmoney K-line
-  const kltMap = { day: 101, week: 102, month: 103 };
-  const emCandidates = buildEastmoneySecidCandidates(qSym, resolvedFullCode);
-  for (const secid of emCandidates) {
-    try {
-      const url =
-        `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${encodeURIComponent(secid)}` +
-        `&fields1=f1,f2,f3&fields2=f51,f52,f53,f54,f55,f56&klt=${kltMap[validPeriod]}&fqt=1&end=20500101&lmt=${count}`;
-      const text = await fetchText(url, 'utf-8', 7000);
-      const json = JSON.parse(text);
-      const klines = json && json.data && json.data.klines;
-      if (!Array.isArray(klines) || klines.length === 0) continue;
-
-      const bars = klines
-        .map((row) => {
-          const p = String(row).split(',');
-          return {
-            date: p[0],
-            open: toNum(p[1]),
-            close: toNum(p[2]),
-            high: toNum(p[3]),
-            low: toNum(p[4]),
-            volume: toNum(p[5])
-          };
-        })
-        .filter((b) => b.close > 0);
-
-      if (bars.length > 0) {
-        return {
-          symbol: qSym,
-          fullCode: resolvedFullCode,
-          period: validPeriod,
-          bars
-        };
-      }
-    } catch {
-      // ignore
-    }
-  }
+  const emFallback = await fetchEastmoneyKline();
+  if (emFallback) return emFallback;
 
   return { symbol: qSym, fullCode: resolvedFullCode, period: validPeriod, bars: [] };
 }
