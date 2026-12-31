@@ -23,6 +23,7 @@ let currentHotkey = null;
 let isClickThrough = false;
 let boundsSaveTimer = null;
 let resizeSession = null;
+let drawerExpandState = null;
 
 const MIN_W = 300;
 const MAX_W = 920;
@@ -159,7 +160,17 @@ function scheduleSaveBounds() {
   boundsSaveTimer = setTimeout(() => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const b = mainWindow.getBounds();
-    store.updateBounds(b);
+    // Persist the base (un-expanded) height if K-line drawer is temporarily expanding the window
+    if (drawerExpandState) {
+      store.updateBounds({
+        x: b.x,
+        y: b.y - drawerExpandState.deltaY,
+        width: b.width,
+        height: Math.max(MIN_H, b.height - drawerExpandState.deltaH)
+      });
+    } else {
+      store.updateBounds(b);
+    }
   }, 300);
 }
 
@@ -291,6 +302,7 @@ function updateTrayMenu() {
       label: '重置窗口位置与大小',
       click: () => {
         if (!mainWindow || mainWindow.isDestroyed()) return;
+        drawerExpandState = null;
         const resetBounds = getSafeBounds({ width: 456, height: 490, x: null, y: null });
         mainWindow.setBounds(resetBounds);
         store.updateBounds(resetBounds);
@@ -390,8 +402,9 @@ function registerIpcHandlers() {
     return isClickThrough;
   });
 
-  ipcMain.handle('window:adjust-height', (_, deltaHeight) => {
+  ipcMain.handle('window:expand-for-drawer', (_, deltaHeight) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (drawerExpandState) return;
     const b = mainWindow.getBounds();
     const display = screen.getDisplayMatching(b).workArea;
     const nextHeight = Math.min(
@@ -402,7 +415,23 @@ function registerIpcHandlers() {
     if (nextY + nextHeight > display.y + display.height) {
       nextY = Math.max(display.y, display.y + display.height - nextHeight);
     }
+    const deltaH = nextHeight - b.height;
+    const deltaY = nextY - b.y;
+    if (deltaH === 0 && deltaY === 0) return;
+
+    drawerExpandState = { deltaH, deltaY };
     mainWindow.setBounds({ x: b.x, y: nextY, width: b.width, height: nextHeight });
+  });
+
+  ipcMain.handle('window:restore-from-drawer', () => {
+    if (!mainWindow || mainWindow.isDestroyed() || !drawerExpandState) return;
+    const { deltaH, deltaY } = drawerExpandState;
+    drawerExpandState = null;
+    const b = mainWindow.getBounds();
+    const restoredHeight = Math.max(MIN_H, b.height - deltaH);
+    const restoredY = b.y - deltaY;
+    mainWindow.setBounds({ x: b.x, y: restoredY, width: b.width, height: restoredHeight });
+    scheduleSaveBounds();
   });
 
   // DPI-safe custom resize handlers (replaces Windows thickFrame to prevent white caption bar artifact)
@@ -454,6 +483,10 @@ function registerIpcHandlers() {
   });
 
   ipcMain.on('window:resize-end', () => {
+    if (resizeSession && (resizeSession.dir.includes('n') || resizeSession.dir.includes('s'))) {
+      // User manually changed window height; keep their explicit height instead of auto-shrinking
+      drawerExpandState = null;
+    }
     resizeSession = null;
     scheduleSaveBounds();
   });

@@ -657,10 +657,11 @@
     dom.klineDrawer.classList.remove('hidden');
 
     if (!wasOpen) {
-      // Gently grow window if too tight to display both list and K-line
+      // Gently grow window if too tight to display both list and K-line, and restore on close
       const listHeight = dom.stockList.clientHeight;
       if (listHeight < 130) {
-        bridge.adjustHeight(210);
+        const drawerH = dom.klineDrawer.offsetHeight || 210;
+        bridge.expandForDrawer(drawerH);
       }
     }
 
@@ -677,6 +678,7 @@
     state.drawerOpen = false;
     dom.klineDrawer.classList.add('hidden');
     updateRowSelectedState();
+    bridge.restoreFromDrawer();
   }
 
   function updateRowSelectedState() {
