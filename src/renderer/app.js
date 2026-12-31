@@ -650,22 +650,25 @@
 
   // ==================== K-Line Drawer ====================
 
-  function openKlineDrawer(stock, opts = {}) {
+  async function openKlineDrawer(stock, opts = {}) {
     const wasOpen = state.drawerOpen;
     state.selectedStock = stock;
     state.drawerOpen = true;
     dom.klineDrawer.classList.remove('hidden');
 
     if (!wasOpen) {
-      // Gently grow window if too tight to display both list and K-line, and restore on close
-      const listHeight = dom.stockList.clientHeight;
-      if (listHeight < 130) {
-        const drawerH = dom.klineDrawer.offsetHeight || 210;
-        bridge.expandForDrawer(drawerH);
-      }
+      // Always expand the window height by the drawer height so clicked stocks stay uncovered
+      const drawerH = dom.klineDrawer.offsetHeight || 212;
+      await bridge.expandForDrawer(drawerH);
     }
 
     updateRowSelectedState();
+    const activeRow = dom.stockList.querySelector(
+      `.stock-row[data-symbol="${CSS.escape(stock.symbol)}"]`
+    );
+    if (activeRow) {
+      activeRow.scrollIntoView({ block: 'nearest' });
+    }
     updateKlineHeader();
     loadChartForSelected(false);
     if (!opts.fromHover) {

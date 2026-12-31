@@ -28,7 +28,7 @@ let drawerExpandState = null;
 const MIN_W = 300;
 const MAX_W = 920;
 const MIN_H = 180;
-const MAX_H = 960;
+const MAX_H = 1200;
 
 // Single-instance guard
 const gotLock = app.requestSingleInstanceLock();
